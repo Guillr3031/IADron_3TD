@@ -36,7 +36,7 @@ oss:
   enable: true
   provider: minio
   # El dron sube las fotos directamente aquí: tiene que ser alcanzable desde el Dock / RC
-  endpoint: http://10.12.54.211:9000
+  endpoint: http://${SERVER_IP}:9000
   access-key: ${MINIO_APP_USER:iadron}
   secret-key: ${MINIO_APP_PASSWORD:iadron-minio-123}
   bucket: cloud-bucket

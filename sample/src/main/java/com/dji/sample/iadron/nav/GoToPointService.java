@@ -32,11 +32,11 @@ public class GoToPointService {
 
     // ---- Obstáculos (hsi_info_push). Distancias en mm.
     /** Parar si hay algo a menos de esto en la dirección de avance (sector de ±45°). */
-    private static final int STOP_AROUND_MM = 1000;
+    private static final int STOP_AROUND_MM = 300;
     /** No subir con algo encima a menos de esto. */
-    private static final int STOP_UP_MM = 800;
+    private static final int STOP_UP_MM = 300;
     /** No bajar con el suelo/objeto debajo a menos de esto. */
-    private static final int STOP_DOWN_MM = 500;
+    private static final int STOP_DOWN_MM = 300;
     /** Sin lectura de obstáculos más reciente que esto -> no moverse. */
     private static final long HSI_STALE_MS = 1500;
 
@@ -215,7 +215,7 @@ public class GoToPointService {
         if (horiz > 0.01) {
             // Ángulo de avance en el marco del dron
             double angle = Math.toDegrees(Math.atan2(c.y, c.x));
-            int min = HsiTracker.minAround(d, angle, 45);
+            int min = HsiTracker.minAround(d, angle, 25);
             if (min == HsiTracker.NO_DATA) {
                 return String.format("Sin lecturas de obstáculos hacia %.0f° (around_distance vacío o inválido)", angle);
             }

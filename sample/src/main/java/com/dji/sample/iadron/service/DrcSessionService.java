@@ -82,9 +82,18 @@ public class DrcSessionService {
     }
 
     public synchronized void enter(String workspaceId, String dockSn) {
-        if (sessions.containsKey(dockSn)) {
-            log.info("[IADRON] Sesión DRC ya activa en {}", dockSn);
-            return;
+        Session old = sessions.get(dockSn);
+        if (old != null) {
+            long sinceAck = System.currentTimeMillis() - linkMonitor.get(dockSn).getLastHeartbeatAckAt();
+            if (old.heartbeatSeq.get() <= 5 || sinceAck < 5000) {
+                log.info("[IADRON] Sesión DRC ya activa en {}", dockSn);
+                return;
+            }
+            // El Dock lleva más de 5 s sin responder al latido: la sesión está muerta. Se descarta y se abre otra.
+            log.warn("[IADRON] La sesión DRC de {} no respondía desde hace {} ms: se abre una nueva", dockSn, sinceAck);
+            sessions.remove(dockSn);
+            cancel(old);
+            linkMonitor.clear(dockSn);
         }
         drcService.deviceDrcEnter(workspaceId, drcParam(dockSn));
 

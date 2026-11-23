@@ -42,7 +42,7 @@ public class PointNavigator {
     static final double NO_MOVE_CMD = 0.10;
     static final double NO_MOVE_SPEED = 0.03;
     static final long NO_MOVE_MS = 5000;
-    static final long TELEMETRY_STALE_MS = 600; // sin telemetría nueva abortamos operacion
+    static final long TELEMETRY_STALE_MS = 1500; // sin telemetría nueva abortamos operacion
 
     // EStado
 
