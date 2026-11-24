@@ -2,6 +2,7 @@ package com.dji.sample.iadron.thermal;
 
 import com.dji.sample.component.oss.service.impl.OssServiceContext;
 import com.dji.sample.iadron.config.IadronProperties;
+import com.dji.sample.iadron.ia.ShotLog;
 import com.dji.sample.iadron.model.CaptureEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -31,12 +32,22 @@ public class ThermalForwarder {
         Thread t = new Thread(r, "iadron-thermal-ia");
         t.setDaemon(true);
         return t;
-    }, new ThreadPoolExecutor.DiscardOldestPolicy());
+    }, (task, ex) -> {
+        // Por si la cola se llena
+        if (!ex.isShutdown()) {
+            ex.getQueue().poll();
+            log.warn("[IADRON-IA] Cola de envío llena: se descarta la foto más antigua");
+            ex.getQueue().offer(task);
+        }
+    });
 
-    public ThermalForwarder(IadronProperties properties, OssServiceContext oss, ThermalPipeline pipeline) {
+    private final ShotLog shotLog;
+
+    public ThermalForwarder(IadronProperties properties, OssServiceContext oss, ThermalPipeline pipeline, ShotLog shotLog) {
         this.properties = properties;
         this.oss = oss;
         this.pipeline = pipeline;
+        this.shotLog = shotLog;
     }
 
     public void onCapture(CaptureEvent capture) {
@@ -45,14 +56,17 @@ public class ThermalForwarder {
                 || !StringUtils.hasText(capture.getObjectKey())) {
             return;
         }
+        long arrived = capture.getReceivedAt() > 0 ? capture.getReceivedAt() : System.currentTimeMillis();
+        ShotLog.Shot shot = shotLog.match(capture.getGatewaySn(), arrived).orElse(null);
         worker.execute(() -> {
             try (InputStream in = oss.getObject(capture.getBucket(), capture.getObjectKey())) {
                 byte[] bytes = in.readAllBytes();
                 if (bytes.length == 0) {
                     throw new IllegalStateException("objeto vacío o no encontrado en MinIO");
                 }
-                long ts = capture.getReceivedAt() > 0 ? capture.getReceivedAt() : System.currentTimeMillis();
-                pipeline.process(capture.getFileName(), bytes, capture.getPoseAtUpload(), ts);
+                long ts = shot != null ? shot.takenAt : arrived;
+                pipeline.process(capture.getFileName(), bytes, capture.getPoseAtUpload(), ts, shot);
+                shotLog.markSent(capture.getGatewaySn(), shot, System.currentTimeMillis());
                 if (cfg.isDeleteAfterSend()) {
                     boolean ok = Boolean.TRUE.equals(oss.deleteObject(capture.getBucket(), capture.getObjectKey()));
                 }

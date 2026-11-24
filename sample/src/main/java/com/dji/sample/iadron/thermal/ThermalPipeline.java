@@ -1,6 +1,7 @@
 package com.dji.sample.iadron.thermal;
 
 import com.dji.sample.iadron.config.IadronProperties;
+import com.dji.sample.iadron.ia.ShotLog;
 import com.dji.sample.iadron.model.DronePose;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -8,15 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.Base64;
 
 /**
- * IADron: camino ÚNICO de cada foto térmica hacia la IA.
- *
- *   R-JPEG (_T.JPG, bytes tal cual)
- *     -> RJpegInfo        tamaño + actitud del XMP (si lo hay)
- *     -> ThermalDecoder   temperaturas reales con dji_irp (float32, ºC)
- *     -> DroneThermalImage.serialize()   binario "TI" (igual que su C#)
- *     -> "A|" + base64    -> IaSender
- *
- * Lo usan ThermalForwarder (fotos reales hechas en DRC) y SampleReplayService (dataset, sin volar).
+ * IADron: camino de cada foto térmica hacia la IA
  */
 @Slf4j
 @Component
@@ -39,8 +32,18 @@ public class ThermalPipeline {
      * @param timestampMs momento de la foto (UTC)
      */
     public void process(String name, byte[] rjpeg, DronePose pose, long timestampMs) throws Exception {
+        process(name, rjpeg, pose, timestampMs, null);
+    }
+
+    public void process(String name, byte[] rjpeg, DronePose pose, long timestampMs, ShotLog.Shot shot) throws Exception {
         long t0 = System.currentTimeMillis();
         DroneThermalImage img = build(rjpeg, pose, timestampMs);
+        if (shot != null && shot.x != null && shot.y != null && shot.z != null) {
+            // Marco del origen (Confirmar si son correctos)
+            img.posX = shot.x.floatValue();
+            img.posY = shot.z.floatValue();
+            img.posZ = shot.y.floatValue();
+        }
         String msg = encode(img, properties.getThermal().getMessagePrefix());
         long t1 = System.currentTimeMillis();
         sender.send(msg);

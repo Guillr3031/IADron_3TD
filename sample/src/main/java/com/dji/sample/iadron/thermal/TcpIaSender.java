@@ -16,8 +16,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Envío por TCP a la aplicación de IA. Nuestro servidor es el CLIENTE: se conecta a
- * iadron.thermal.tcp-host:tcp-port y mantiene la conexión abierta entre fotos.
+ * Envío por TCP a la aplicación de IA.
  */
 @Slf4j
 @Component

@@ -49,6 +49,14 @@
         .gallery img { width:100%; aspect-ratio:640/512; object-fit:cover; display:block; background:#000; }
         .gallery figcaption { padding:5px; font-size:11px; color:var(--mut); }
         .gallery figcaption b { color:var(--txt); } .gallery a { color:var(--acc); }
+        .wp td, .wp th { padding:4px 5px; }
+        .wp input { padding:3px 5px; width:62px; }
+        .wp tr.cur td { background:#253450; }
+        .wp tr.done td { color:var(--ok); }
+        .wp button { width:auto; margin:0; padding:2px 7px; font-weight:500; }
+        .opts { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:12px; }
+        .opts input[type=checkbox] { width:auto; } .opts label { display:inline; margin:0; font-size:12px; }
+        .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
     </style>
 </head>
 <body>
@@ -93,13 +101,43 @@
                 <div><label>Yaw (°)</label><input id="nyaw" placeholder="libre"></div>
             </div>
             <button class="primary" onclick="navGoto()">3. Ir al punto</button>
+            <div class="row2">
+                <button onclick="wpAddFromInputs()">+ Añadir a la ruta</button>
+                <button onclick="wpAddCurrent()" title="Guarda como punto la posición en la que está ahora el dron">+ Posición actual</button>
+            </div>
             <button onclick="drcExit()">Salir de DRC</button>
+        </section>
+        <section>
+            <h2>Fotos térmicas continuas <span id="burstTag" style="text-transform:none; letter-spacing:0; margin-left:6px"></span></h2>
+            <div class="inline">
+                <div><label>Una foto cada (s)</label><input id="burstEvery" value="2"></div>
+                <button class="primary" id="burstOn" onclick="burstStart()">Empezar</button>
+                <button id="burstOff" onclick="burstStop()">Parar fotos</button>
+            </div>
+            <div id="burst" style="margin-top:6px"></div>
         </section>
     </div>
     <div class="col">
-        <section class="grow">
+        <section>
             <h2>Navegación</h2>
             <div id="nav"><span style="color:var(--mut)">Sin datos.</span></div>
+        </section>
+        <section class="grow">
+            <h2>Ruta (waypoints) <span id="wpInfo" style="text-transform:none; letter-spacing:0; margin-left:6px"></span></h2>
+            <table class="wp">
+                <thead><tr><th>#</th><th>X (m)</th><th>Y (m)</th><th>Z (m)</th><th>Yaw (°)</th><th>Espera (s)</th><th>Foto</th><th></th></tr></thead>
+                <tbody id="wpBody"></tbody>
+            </table>
+            <div class="opts">
+                <span><input type="checkbox" id="wpLoop"><label for="wpLoop"> Repetir en bucle</label></span>
+                <span><input type="checkbox" id="wpBack"><label for="wpBack"> Volver al origen (0, 0) al terminar</label></span>
+                <span><input type="checkbox" id="wpBurst"><label for="wpBurst"> Fotos continuas durante la ruta</label></span>
+            </div>
+            <div class="row3">
+                <button class="primary" id="wpRun" onclick="wpStart()">Iniciar ruta</button>
+                <button class="stop" onclick="routeStop()">Parar ruta</button>
+                <button onclick="wpClear()">Vaciar</button>
+            </div>
         </section>
     </div>
 </div>
@@ -110,8 +148,7 @@
         <section>
             <h2>Foto térmica</h2>
             <button class="primary" id="shot" onclick="photo()" style="margin-top:0">Hacer foto</button>
-            <div class="auto"><input type="checkbox" id="auto" onchange="toggleAuto()"><label for="auto">Repetir cada</label>
-                <input id="every" value="3" style="width:55px"> s</div>
+            <div style="margin-top:6px; color:var(--mut); font-size:12px">Para fotos sin parar usa "Fotos térmicas continuas" en la pestaña Vuelo: las hace el servidor en su propio hilo.</div>
         </section>
         <section class="grow">
             <h2>Tiempo real (vídeo → IA)</h2>
@@ -161,7 +198,7 @@
 
 <script>
     const DOCK = '7CTXM8S00B00YC';
-    let token = null, autoTimer = null;
+    let token = null;
     const $ = id => document.getElementById(id);
 
     function log(title, data, ok) {
@@ -201,23 +238,18 @@
     async function photo() {
         $('shot').disabled = true;
         try {
-            const r = await call('POST', `/iadron/api/v1/ia/photo?dock=${DOCK}`);
-            log('Foto', r, r && r.ok);
+            const r = await call('POST', `/iadron/api/v1/devices/${DOCK}/photos/shot`);
+            const d = r && r.code === 0 ? r.data : null;
+            log('Foto', d || (r && r.message) || r, !!(d && d.ok));
         } catch (e) { log('Foto', String(e), false); }
         $('shot').disabled = false;
     }
 
-    function toggleAuto() {
-        clearInterval(autoTimer);
-        if ($('auto').checked) {
-            photo();
-            autoTimer = setInterval(photo, Math.max(1, parseFloat($('every').value) || 3) * 1000);
-        }
-    }
 
     async function rth() {
         if (!confirm('Return Home: el dron SUBE a la altura de vuelta y va al Dock. En interior sin GNSS puede comportarse de forma imprevisible. ¿Continuar?')) return;
-        $('auto').checked = false; clearInterval(autoTimer);
+        burstStop(true);
+        wpCancel('Ruta cancelada: Return Home');
         try { await call('POST', `${NAV}/nav/stop`); } catch {}
         try {
             const r = await call('POST', `/control/api/v1/devices/${DOCK}/jobs/return_home`);
@@ -365,9 +397,10 @@
     }
 
     const drcEnter = () => navCall('Entrar en DRC', 'POST', '/drc/enter');
-    const drcExit = () => navCall('Salir de DRC', 'POST', '/drc/exit');
+    const drcExit = () => { wpCancel('Ruta cancelada: salida de DRC'); return navCall('Salir de DRC', 'POST', '/drc/exit'); };
     const navOrigin = () => navCall('Fijar origen', 'POST', '/nav/origin');
-    const navStop = () => navCall('PARAR', 'POST', '/nav/stop');
+    const navStop = () => { wpCancel('Ruta parada por el usuario'); return navCall('PARAR', 'POST', '/nav/stop'); };
+    const routeStop = () => navStop();
 
     function navGoto() {
         const num = id => parseFloat($(id).value);
@@ -380,6 +413,7 @@
 
     async function emergencyStop() {
         if (!confirm('Parada de EMERGENCIA DRC: el dron frena en seco. ¿Continuar?')) return;
+        wpCancel('Ruta cancelada: emergencia');
         try { await call('POST', `${NAV}/nav/stop`); } catch {}
         navCall('Emergencia', 'POST', '/drc/emergency-stop');
     }
@@ -393,7 +427,8 @@
 
     function landNow() {
         if (!confirm('ATERRIZAR donde está ahora (no en el Dock). Se pausa si detecta un obstáculo debajo; "Emergencia" lo cancela. Después hay que recogerlo a mano. ¿Continuar?')) return;
-        $('auto').checked = false; clearInterval(autoTimer);
+        burstStop(true);
+        wpCancel('Ruta cancelada: aterrizaje');
         navCall('Aterrizar', 'POST', '/nav/land');
     }
 
@@ -402,13 +437,15 @@
             const r = await call('GET', `${NAV}/nav/status`);
             const d = okResp(r) ? r.data : null;
             if (!d) return;
+            lastNav = d;
             const colors = { YENDO:'var(--acc)', GIRANDO:'var(--acc)', LLEGADO:'var(--ok)', ABORTADO:'var(--err)' };
             const f = v => v == null ? '—' : Number(v).toFixed(2);
             const rows = [
                 ['Estado', d.state, colors[d.state]],
                 ['Mensaje', d.message || '—', d.state === 'ABORTADO' ? 'var(--err)' : null],
                 ['Posición', d.origin_set ? `x ${f(d.x)} · y ${f(d.y)} · z ${f(d.z)} m` : 'sin origen'],
-                ['Z respecto a', d.z_ref === 'despegue' ? 'despegue' : d.z_ref ? 'origen (sin referencia de despegue)' : '—', d.z_ref === 'origen' ? '#f5b84b' : null],
+                ['Z respecto a', d.z_ref || '—', d.z_ref && d.z_ref !== 'suelo (sensor)' ? 'var(--warn)' : null],
+                ['Sensor de suelo', d.ground != null ? `${f(d.ground)} m (el dron cree ${f(d.z_dron)} m)` : 'sin lectura', d.ground == null ? 'var(--warn)' : null],
                 ['Rumbo', d.heading != null ? `${Number(d.heading).toFixed(1)}° (origen ${Number(d.origin_heading).toFixed(1)}°)` : '—'],
                 ['Velocidad', d.vx_origin != null ? `${f(Math.hypot(d.vx_origin, d.vy_origin))} m/s` : '—'],
                 ['Destino', d.target ? `(${d.target.slice(0, 3).join(', ')})${d.target[3] != null ? ' yaw ' + d.target[3] + '°' : ''}` : '—'],
@@ -424,6 +461,182 @@
         } catch {}
     }
     setInterval(navStatus, 1000); navStatus();
+
+    // ------------------------------------------------------------ ruta (waypoints)
+    // La ruta la ejecuta el SERVIDOR (RouteService, hilo propio): esta página solo la edita, la manda y muestra
+    // el progreso. Si cierras o recargas la pestaña, la ruta sigue; al volver se ve por dónde va.
+    const ROUTE = `${NAV}/route`;
+    let lastNav = null;
+    let wps = [];                 // [{x, y, z, yaw|null, wait, photo}]
+    let wpRunning = false, wpIndex = -1, wpDone = -1;
+    try { wps = JSON.parse(localStorage.getItem('iadron-wps') || '[]'); } catch {}
+    const wpSave = () => { try { localStorage.setItem('iadron-wps', JSON.stringify(wps)); } catch {} };
+    const wpInfo = (text, cls) => { const e = $('wpInfo'); e.textContent = text || ''; e.className = cls || ''; };
+
+    function wpRender() {
+        const body = $('wpBody'); body.innerHTML = '';
+        if (!wps.length) {
+            body.innerHTML = '<tr><td colspan="8" style="color:var(--mut)">Sin puntos. Escribe X, Y, Z y pulsa "+ Añadir a la ruta".</td></tr>';
+            return;
+        }
+        wps.forEach((w, i) => {
+            const tr = document.createElement('tr');
+            if (wpRunning && i === wpIndex) tr.className = 'cur'; else if (wpRunning && i <= wpDone) tr.className = 'done';
+            const tdN = document.createElement('td'); tdN.textContent = String(i + 1); tr.appendChild(tdN);
+            ['x', 'y', 'z', 'yaw', 'wait'].forEach(k => {
+                const td = document.createElement('td'); const inp = document.createElement('input');
+                inp.value = w[k] == null ? '' : w[k]; if (k === 'yaw') inp.placeholder = 'libre';
+                inp.disabled = wpRunning;
+                inp.onchange = () => {
+                    const v = inp.value.trim();
+                    if (k === 'yaw' && v === '') { w.yaw = null; wpSave(); return; }
+                    const n = parseFloat(v);
+                    if (isNaN(n) || (k === 'wait' && n < 0)) { inp.value = w[k] == null ? '' : w[k]; return; }
+                    w[k] = n; wpSave();
+                };
+                td.appendChild(inp); tr.appendChild(td);
+            });
+            const tdP = document.createElement('td'); const chk = document.createElement('input');
+            chk.type = 'checkbox'; chk.style.width = 'auto'; chk.checked = !!w.photo; chk.disabled = wpRunning;
+            chk.onchange = () => { w.photo = chk.checked; wpSave(); };
+            tdP.appendChild(chk); tr.appendChild(tdP);
+            const tdB = document.createElement('td'); tdB.style.whiteSpace = 'nowrap';
+            [['↑', () => wpMove(i, -1)], ['↓', () => wpMove(i, 1)], ['✕', () => { wps.splice(i, 1); wpSave(); wpRender(); }]].forEach(([t, fn]) => {
+                const b = document.createElement('button'); b.textContent = t; b.disabled = wpRunning; b.onclick = fn; b.style.marginRight = '3px'; tdB.appendChild(b);
+            });
+            tr.appendChild(tdB); body.appendChild(tr);
+        });
+    }
+
+    function wpMove(i, d) {
+        const j = i + d; if (j < 0 || j >= wps.length) return;
+        [wps[i], wps[j]] = [wps[j], wps[i]]; wpSave(); wpRender();
+    }
+
+    function wpAdd(p) {
+        if (wpRunning) { alert('Para la ruta antes de cambiarla'); return; }
+        wps.push({ x: p.x, y: p.y, z: p.z, yaw: p.yaw == null ? null : p.yaw, wait: 2, photo: false });
+        wpSave(); wpRender();
+    }
+
+    function wpAddFromInputs() {
+        const num = id => parseFloat($(id).value);
+        const p = { x: num('nx'), y: num('ny'), z: num('nz') };
+        if ([p.x, p.y, p.z].some(isNaN)) { alert('X, Y y Z tienen que ser números'); return; }
+        const yaw = $('nyaw').value.trim();
+        if (yaw !== '') { p.yaw = parseFloat(yaw); if (isNaN(p.yaw)) { alert('Yaw tiene que ser un número o estar vacío'); return; } }
+        wpAdd(p);
+    }
+
+    function wpAddCurrent() {
+        if (!lastNav || !lastNav.origin_set) { alert('Fija antes el origen para conocer la posición del dron'); return; }
+        const r = v => Math.round(v * 100) / 100;
+        wpAdd({ x: r(lastNav.x), y: r(lastNav.y), z: r(lastNav.z), yaw: lastNav.heading == null ? null : Math.round(lastNav.heading) });
+    }
+
+    function wpClear() {
+        if (wpRunning) { alert('Para la ruta antes de vaciarla'); return; }
+        if (wps.length && !confirm('¿Borrar todos los puntos de la ruta?')) return;
+        wps = []; wpSave(); wpRender(); wpInfo('');
+    }
+
+    /** Corta la ruta en el servidor (PARAR, aterrizar, emergencia, RTH, salir de DRC). */
+    function wpCancel(reason) {
+        if (!wpRunning) return;
+        wpInfo(reason, 's-warn');
+        call('POST', `${ROUTE}/stop`).catch(() => {});
+    }
+
+    async function wpStart() {
+        if (wpRunning) return;
+        if (!wps.length) { alert('Añade al menos un punto'); return; }
+        if (!lastNav || !lastNav.origin_set) { alert('Entra en DRC y fija el origen antes de iniciar la ruta'); return; }
+        const loop = $('wpLoop').checked, back = $('wpBack').checked, burst = $('wpBurst').checked;
+        const every = parseFloat($('burstEvery').value);
+        if (burst && !(every >= 1)) { alert('El intervalo de fotos tiene que ser de 1 s o más'); return; }
+        if (!confirm(`El dron va a recorrer ${wps.length} punto(s)${loop ? ' EN BUCLE hasta que pulses Parar' : ''}${back ? ' y volver al origen' : ''}${burst ? ', con una foto cada ' + every + ' s' : ''}. ¿Continuar?`)) return;
+        const body = {
+            points: wps.map(w => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw == null ? null : w.yaw, wait: w.wait || 0, photo: !!w.photo })),
+            loop, returnToOrigin: back, burst, burstIntervalMs: burst ? Math.round(every * 1000) : null,
+        };
+        try {
+            const r = await call('POST', ROUTE, body);
+            log('Ruta', okResp(r) ? `Iniciada: ${wps.length} punto(s)` : (r && r.message) || r, okResp(r));
+            if (!okResp(r)) wpInfo((r && r.message) || 'El servidor rechazó la ruta', 's-err');
+        } catch (e) { log('Ruta', String(e), false); }
+        routeStatus();
+    }
+
+    let lastRouteState = null;
+    async function routeStatus() {
+        let d;
+        try { const r = await call('GET', ROUTE); d = okResp(r) ? r.data : null; } catch { d = null; }
+        if (!d) return;
+        const running = d.state === 'EN_CURSO';
+        const changed = running !== wpRunning || d.index !== wpIndex || d.done !== wpDone;
+        wpRunning = running; wpIndex = running ? d.index : -1; wpDone = running ? d.done : -1;
+        $('wpRun').disabled = running;
+        if (running) wpInfo(d.phase || 'En curso', 's-info');
+        else if (d.state === 'COMPLETADA') wpInfo(`Ruta completada (${d.duration_s} s)`, 's-ok');
+        else if (d.state === 'INTERRUMPIDA') wpInfo('Ruta interrumpida: ' + (d.message || ''), 's-err');
+        if (lastRouteState === 'EN_CURSO' && !running) log('Ruta', d.message || d.state, d.state === 'COMPLETADA');
+        lastRouteState = d.state;
+        if (changed) wpRender();
+    }
+    setInterval(routeStatus, 1000);
+    wpRender(); routeStatus();
+
+    // ------------------------------------------------------------ fotos continuas
+    // Las dispara el servidor (PhotoBurstService, hilo propio); la subida a MinIO y el envío a la IA van en otro hilo.
+    const PHOTOS = `/iadron/api/v1/devices/${DOCK}/photos`;
+
+    async function burstStart() {
+        const every = parseFloat($('burstEvery').value);
+        if (!(every >= 1)) { alert('El intervalo tiene que ser de 1 s o más'); return; }
+        try {
+            const r = await call('POST', `${PHOTOS}/burst/start?intervalMs=${Math.round(every * 1000)}`);
+            log('Fotos continuas', okResp(r) ? `Empezadas: una cada ${every} s` : (r && r.message) || r, okResp(r));
+        } catch (e) { log('Fotos continuas', String(e), false); }
+        burstStatus();
+    }
+
+    async function burstStop(quiet) {
+        try {
+            const r = await call('POST', `${PHOTOS}/burst/stop`);
+            if (!quiet) log('Fotos continuas', okResp(r) ? 'Paradas' : (r && r.message) || r, okResp(r));
+        } catch (e) { if (!quiet) log('Fotos continuas', String(e), false); }
+        burstStatus();
+    }
+
+    async function burstStatus() {
+        let d;
+        try { const r = await call('GET', `${PHOTOS}/burst`); d = okResp(r) ? r.data : null; } catch { d = null; }
+        if (!d) return;
+        const tag = $('burstTag');
+        tag.textContent = d.running ? '● haciendo fotos' : ''; tag.className = d.running ? 's-ok' : '';
+        $('burstOn').disabled = !!d.running;
+        const v = d.delivery || {};
+        const s = ms => ms == null || ms < 0 ? '—' : (ms / 1000).toFixed(1) + ' s';
+        const rows = [];
+        if (d.shots != null) {
+            rows.push(['Fotos', `${d.shots} hechas · ${d.errors} errores${d.sin_telemetria ? ' · ' + d.sin_telemetria + ' sin telemetría' : ''}`]);
+            rows.push(['Ritmo real', d.real_interval_ms ? `una cada ${s(d.real_interval_ms)} (el Dock responde en ${s(d.last_reply_ms)})` : '—']);
+        }
+        rows.push(['Llegada', `${v.llegadas_emparejadas ?? 0} a MinIO · ${v.enviadas_ia ?? 0} a la IA · ${v.pendientes_de_llegar ?? 0} por llegar`]);
+        rows.push(['Retraso', `disparo→MinIO ${s(v.ultimo_disparo_a_minio_ms)} · disparo→IA ${s(v.ultimo_disparo_a_ia_ms)}`,
+            v.ultimo_disparo_a_ia_ms > 10000 ? 'var(--warn)' : null]);
+        if (v.disparos_sin_foto) rows.push(['Sin foto', `${v.disparos_sin_foto} disparo(s) cuya foto no llegó`, 'var(--warn)']);
+        if (d.last_error) rows.push(['Último error', d.last_error, 'var(--err)']);
+        if (!d.running && d.stop_reason) rows.push(['Parada', d.stop_reason, 'var(--warn)']);
+        const box = $('burst'); box.innerHTML = '';
+        rows.forEach(([k, val, c]) => {
+            const row = document.createElement('div'); row.className = 'chk';
+            const b = document.createElement('b'); b.textContent = k + ' ';
+            const sp = document.createElement('span'); sp.textContent = val; if (c) sp.style.color = c;
+            const t = document.createElement('div'); t.append(b, sp); row.append(t); box.appendChild(row);
+        });
+    }
+    setInterval(burstStatus, 1000); burstStatus();
 
     // ------------------------------------------------------------ pestañas
     function tab(name) {

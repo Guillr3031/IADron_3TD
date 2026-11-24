@@ -16,29 +16,18 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/**
- * IADron - PRUEBA: conecta PointNavigator con el dron.
- *
- * Cada 100 ms:
- *   1. lee la última telemetría DRC (10 Hz) de PoseTracker y, si es nueva, actualiza la odometría;
- *   2. si hay un destino activo, calcula la orden y la manda por DrcSessionService (joystick DRC).
- */
 @Slf4j
 @Service
 public class GoToPointService {
 
-    /** Cada orden dura 300 ms: si este servicio deja de renovarla, el hombre muerto de DrcSessionService para el dron. */
+    /** Cada orden dura 300 ms*/
     private static final long COMMAND_DURATION_MS = 300;
 
-    // ---- Obstáculos (hsi_info_push). Distancias en mm.
-    /** Parar si hay algo a menos de esto en la dirección de avance (sector de ±45°). */
-    private static final int STOP_AROUND_MM = 300;
-    /** No subir con algo encima a menos de esto. */
-    private static final int STOP_UP_MM = 300;
-    /** No bajar con el suelo/objeto debajo a menos de esto. */
-    private static final int STOP_DOWN_MM = 300;
-    /** Sin lectura de obstáculos más reciente que esto -> no moverse. */
-    private static final long HSI_STALE_MS = 1500;
+    // Obstáculos distancias de parado en mm
+    private static final int STOP_AROUND_MM = 1000;
+    private static final int STOP_UP_MM = 800;
+    private static final int STOP_DOWN_MM = 500;
+    private static final long HSI_STALE_MS = 1500; // Tiempo de cancelacion al no recibir telemetria
 
     @Autowired
     private PoseTracker poseTracker;
@@ -55,6 +44,9 @@ public class GoToPointService {
     private final Map<String, PointNavigator> navigators = new ConcurrentHashMap<>();
     private final Map<String, Long> lastSampleAt = new ConcurrentHashMap<>();
     private final Map<String, String> lastLoggedState = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastHsiAt = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> landing = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> guardLogged = new ConcurrentHashMap<>();
 
     private final ScheduledExecutorService loop = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "iadron-nav");
@@ -75,8 +67,10 @@ public class GoToPointService {
                 .filter(d -> d.getHeight() != null && d.getElevation() != null)
                 .map(d -> (double) d.getHeight() - d.getElevation())
                 .orElse(null);
+        feedGround(dockSn, nav);
         nav.setOrigin(p.getAttitudeHead(), p.getHeight(), takeoff, p.getReceivedAt());
         lastSampleAt.put(dockSn, p.getReceivedAt());
+        landing.remove(dockSn);
         log.info("[IADRON-NAV] {} {}", dockSn, nav.getMessage());
         return nav.status();
     }
@@ -90,6 +84,7 @@ public class GoToPointService {
             throw new IllegalStateException("Origen sin fijar: llama antes a /nav/origin");
         }
         nav.start(x, y, z, yaw, System.currentTimeMillis());
+        landing.remove(dockSn);
         log.info("[IADRON-NAV] {} {}", dockSn, nav.getMessage());
         return nav.status();
     }
@@ -107,15 +102,14 @@ public class GoToPointService {
     }
 
     /**
-     * Aterriza donde está (drc_emergency_landing): según DJI, si la detección de obstáculos está activa,
-     * el aterrizaje se PAUSA si detecta algo debajo. drone_emergency_stop lo cancela.
-     * Al terminar, el dron queda en el suelo (no en el Dock): hay que recogerlo a mano.
+     * Aterriza donde está (drc_emergency_landing)
      */
     public Map<String, Object> land(String dockSn) {
         PointNavigator nav = navigators.get(dockSn);
         if (nav != null) {
             nav.cancel("Aterrizando");
         }
+        landing.put(dockSn, true);
         if (drcSessionService.isActive(dockSn)) {
             drcSessionService.hold(dockSn);   // palancas a 0
         }
@@ -146,7 +140,7 @@ public class GoToPointService {
     }
 
     private void tick(String dockSn, PointNavigator nav) {
-        // 1. Odometría con cada muestra NUEVA de la OSD DRC
+        // Odometría con cada muestra OSD
         poseTracker.latestByGateway(dockSn).ifPresent(p -> {
             if (p.getSource() != DronePose.Source.DRC_OSD) {
                 return;
@@ -163,7 +157,38 @@ public class GoToPointService {
             nav.onTelemetry(p.getSpeedX(), p.getSpeedY(), p.getAttitudeHead(), p.getHeight(), p.getReceivedAt());
         });
 
-        // 2. Control
+        //  Altura sobre el suelo (sensor de abajo)
+        feedGround(dockSn, nav);
+        // Precauciones de lavantamiento de dron
+        boolean joystick = poseTracker.latestDockOsd(dockSn)
+                .map(o -> "VIRTUAL_JOYSTICK".equals(o.getModeCode())).orElse(false);
+        if (!nav.isActive() && joystick && !landing.containsKey(dockSn) && drcSessionService.isActive(dockSn)) {
+            PointNavigator.Command up = nav.guardIdle(System.currentTimeMillis());
+            HsiTracker.Reading hr = hsiTracker.get(dockSn);
+            Integer upMm = hr == null ? null : hr.data.getUpDistance();
+            if (up != null && upMm != null && upMm > 0 && upMm < STOP_UP_MM) {
+                up = null;
+                nav.cancel("Cerca del suelo y con obstáculo encima a " + upMm + " mm: me quedo quieto");
+            }
+            if (up != null) {
+                if (guardLogged.put(dockSn, true) == null) {
+                    log.warn("[IADRON-NAV] {} {}", dockSn, nav.getMessage());
+                    poseTracker.logDrcEvent(dockSn, "ground_guard", nav.status());
+                }
+                StickCommandParam cmd = new StickCommandParam();
+                cmd.setX(0f);
+                cmd.setY(0f);
+                cmd.setH((float) up.h);
+                cmd.setW(0f);
+                cmd.setDurationMs(COMMAND_DURATION_MS);
+                drcSessionService.stick(dockSn, cmd);
+            } else if (guardLogged.remove(dockSn) != null) {
+                drcSessionService.hold(dockSn);
+                log.info("[IADRON-NAV] {} altura sobre el suelo recuperada", dockSn);
+            }
+        }
+
+        // Control
         boolean wasActive = nav.isActive();
         if (wasActive) {
             if (!drcSessionService.isActive(dockSn)) {
@@ -185,7 +210,7 @@ public class GoToPointService {
                     cmd.setDurationMs(COMMAND_DURATION_MS);
                     drcSessionService.stick(dockSn, cmd);
                 } else {
-                    drcSessionService.hold(dockSn);   // llegado o abortado: estacionario
+                    drcSessionService.hold(dockSn);   // llegado o abortado: hover
                 }
             }
             // Registro en el log de vuelo (logs/iadron)
@@ -215,7 +240,7 @@ public class GoToPointService {
         if (horiz > 0.01) {
             // Ángulo de avance en el marco del dron
             double angle = Math.toDegrees(Math.atan2(c.y, c.x));
-            int min = HsiTracker.minAround(d, angle, 25);
+            int min = HsiTracker.minAround(d, angle, 45);
             if (min == HsiTracker.NO_DATA) {
                 return String.format("Sin lecturas de obstáculos hacia %.0f° (around_distance vacío o inválido)", angle);
             }
@@ -230,6 +255,20 @@ public class GoToPointService {
             return "Suelo u objeto debajo a " + d.getDownDistance() + " mm";
         }
         return null;
+    }
+
+    /** Pasa al navegador la lectura del sensor de abajo si es nueva. */
+    private void feedGround(String dockSn, PointNavigator nav) {
+        HsiTracker.Reading r = hsiTracker.get(dockSn);
+        if (r == null) {
+            return;
+        }
+        Long last = lastHsiAt.get(dockSn);
+        if (last != null && r.receivedAt <= last) {
+            return;
+        }
+        lastHsiAt.put(dockSn, r.receivedAt);
+        nav.onGround(r.data.getDownDistance(), r.data.getDownWork(), r.receivedAt);
     }
 
     private DronePose freshDrcPose(String dockSn) {

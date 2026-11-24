@@ -8,14 +8,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * IADron: última lectura de los sensores de obstáculos (hsi_info_push, en DRC) por Dock.
- *
- * around_distance: distancias en mm repartidas en [0, 360) en sentido horario,
- *   índice 0 = frente del dron, 90° = derecha, 180° = detrás, 270° = izquierda.
- * up_distance / down_distance: mm.
- *
- * Valores <= 0 se tratan como "sin dato". Valores muy grandes (>= 60000) como "nada a la vista".
- * EN LA PRIMERA PRUEBA mira en logs/iadron qué valores reales manda el 3TD (líneas hsi_info_push).
+ * IADron: última lectura de los sensores de obstáculos
  */
 @Component
 public class HsiTracker {
@@ -45,7 +38,7 @@ public class HsiTracker {
     }
 
     /**
-     * Distancia mínima (mm) en el sector [angleDeg - halfWidthDeg, angleDeg + halfWidthDeg] (0 = frente, horario).
+     * Distancia mínima (mm) en el sector [angleDeg - halfWidthDeg, angleDeg + halfWidthDeg].
      * Devuelve NO_DATA si en ese sector no hay ninguna lectura válida.
      */
     public static int minAround(HsiInfoPush d, double angleDeg, double halfWidthDeg) {
