@@ -26,8 +26,7 @@ import java.util.Optional;
 import static com.dji.sample.component.AuthInterceptor.TOKEN_CLAIM;
 
 /**
- * API propia de IADron. Requiere el mismo token que el resto del backend (cabecera x-auth-token,
- * obtenido con POST /manage/api/v1/login).
+ * API propia de IADron. Requiere el mismo token que el resto del backend
  *
  * {sn} de pose/posicionamiento: SN del gateway (Dock o RC) o del dron.
  * {dockSn} de DRC: SN del Dock 2.

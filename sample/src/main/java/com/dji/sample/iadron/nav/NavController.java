@@ -43,6 +43,12 @@ public class NavController {
         return HttpResultResponse.success(goToPointService.setOrigin(dockSn));
     }
 
+    /** Fija el suelo de la nave (ya dentro, quieto y sobre suelo despejado): altura absoluta desde aquí. */
+    @PostMapping("/floor-lock")
+    public HttpResultResponse floorLock(@PathVariable String dockSn) {
+        return HttpResultResponse.success(goToPointService.lockFloor(dockSn));
+    }
+
     @PostMapping("/goto")
     public HttpResultResponse goTo(@PathVariable String dockSn, @RequestBody GoToParam p) {
         return HttpResultResponse.success(goToPointService.goTo(dockSn, p.getX(), p.getY(), p.getZ(), p.getYaw()));

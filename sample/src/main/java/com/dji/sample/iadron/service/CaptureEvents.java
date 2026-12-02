@@ -73,7 +73,7 @@ public final class CaptureEvents {
         return b.build();
     }
 
-    /** Las fotos de la lente térmica de DJI terminan en _T (ej. DJI_20261009101500_0001_T.JPG). */
+    /** Las fotos de la lente térmica de DJI terminan en _T */
     static boolean isThermal(String fileName) {
         if (fileName == null) {
             return false;

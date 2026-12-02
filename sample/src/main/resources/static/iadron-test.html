@@ -34,8 +34,6 @@
         .inline { display:flex; gap:8px; align-items:flex-end; } .inline > div { flex:1; } .inline button { width:auto; margin:0; white-space:nowrap; }
         .xyz { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
         .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-        .auto { display:flex; align-items:center; gap:8px; margin-top:8px; }
-        .auto input[type=checkbox] { width:auto; } .auto label { margin:0; font-size:12px; }
         pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12px/1.4 ui-monospace, Consolas, monospace; }
         table { width:100%; border-collapse:collapse; font-size:12px; }
         th, td { text-align:left; padding:5px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -44,11 +42,6 @@
         .chk { display:flex; gap:8px; padding:3px 0; font-size:12px; border-bottom:1px solid var(--line); }
         .chk .dot { flex:0 0 8px; height:8px; margin-top:5px; border-radius:50%; }
         .chk b { font-weight:600; } .chk span { color:var(--mut); }
-        .gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
-        .gallery figure { margin:0; background:#111317; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-        .gallery img { width:100%; aspect-ratio:640/512; object-fit:cover; display:block; background:#000; }
-        .gallery figcaption { padding:5px; font-size:11px; color:var(--mut); }
-        .gallery figcaption b { color:var(--txt); } .gallery a { color:var(--acc); }
         .wp td, .wp th { padding:4px 5px; }
         .wp input { padding:3px 5px; width:62px; }
         .wp tr.cur td { background:#253450; }
@@ -57,6 +50,7 @@
         .opts { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:12px; }
         .opts input[type=checkbox] { width:auto; } .opts label { display:inline; margin:0; font-size:12px; }
         .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+        .tag { text-transform:none; letter-spacing:0; margin-left:6px; }
     </style>
 </head>
 <body>
@@ -72,7 +66,6 @@
 </header>
 <nav class="tabs">
     <button data-t="vuelo" onclick="tab('vuelo')">Vuelo</button>
-    <button data-t="termica" onclick="tab('termica')">Térmica</button>
     <button data-t="estado" onclick="tab('estado')">Estado</button>
     <button data-t="registro" onclick="tab('registro')">Registro</button>
 </nav>
@@ -90,15 +83,16 @@
         </section>
         <section>
             <h2>Ir a un punto (DRC)</h2>
-            <div class="row2" style="margin-bottom:8px">
+            <div class="row3" style="margin-bottom:8px">
                 <button onclick="drcEnter()" style="margin:0">1. Entrar en DRC</button>
                 <button onclick="navOrigin()" style="margin:0">2. Fijar origen</button>
+                <button onclick="floorLock()" style="margin:0" title="Normalmente no hace falta: se fija solo en la primera parada dentro de la nave. Úsalo solo para forzarlo (dron dentro, quieto y sobre suelo despejado)">Fijar suelo (manual)</button>
             </div>
             <div class="xyz">
                 <div><label>X (m)</label><input id="nx" value="1"></div>
                 <div><label>Y (m)</label><input id="ny" value="0"></div>
                 <div><label>Z (m)</label><input id="nz" value="1.5"></div>
-                <div><label>Yaw (°)</label><input id="nyaw" placeholder="libre"></div>
+                <div><label>Yaw (°)</label><input id="nyaw" placeholder="libre" title="Respecto al origen: 0 = hacia X, 90 = hacia Y (derecha), -90 = izquierda"></div>
             </div>
             <button class="primary" onclick="navGoto()">3. Ir al punto</button>
             <div class="row2">
@@ -108,11 +102,12 @@
             <button onclick="drcExit()">Salir de DRC</button>
         </section>
         <section>
-            <h2>Fotos térmicas continuas <span id="burstTag" style="text-transform:none; letter-spacing:0; margin-left:6px"></span></h2>
+            <h2>Fotos térmicas <span id="burstTag" class="tag"></span></h2>
             <div class="inline">
-                <div><label>Una foto cada (s)</label><input id="burstEvery" value="2"></div>
-                <button class="primary" id="burstOn" onclick="burstStart()">Empezar</button>
-                <button id="burstOff" onclick="burstStop()">Parar fotos</button>
+                <div><label>Una cada (s)</label><input id="burstEvery" value="2"></div>
+                <button class="primary" id="burstOn" onclick="burstStart()">Continuas</button>
+                <button onclick="burstStop()">Parar</button>
+                <button id="shot" onclick="photo()">Una foto</button>
             </div>
             <div id="burst" style="margin-top:6px"></div>
         </section>
@@ -123,7 +118,7 @@
             <div id="nav"><span style="color:var(--mut)">Sin datos.</span></div>
         </section>
         <section class="grow">
-            <h2>Ruta (waypoints) <span id="wpInfo" style="text-transform:none; letter-spacing:0; margin-left:6px"></span></h2>
+            <h2>Ruta (waypoints) <span id="wpInfo" class="tag"></span></h2>
             <table class="wp">
                 <thead><tr><th>#</th><th>X (m)</th><th>Y (m)</th><th>Z (m)</th><th>Yaw (°)</th><th>Espera (s)</th><th>Foto</th><th></th></tr></thead>
                 <tbody id="wpBody"></tbody>
@@ -138,35 +133,6 @@
                 <button class="stop" onclick="routeStop()">Parar ruta</button>
                 <button onclick="wpClear()">Vaciar</button>
             </div>
-        </section>
-    </div>
-</div>
-
-<!-- ============ TÉRMICA ============ -->
-<div class="pane" id="p-termica">
-    <div class="col">
-        <section>
-            <h2>Foto térmica</h2>
-            <button class="primary" id="shot" onclick="photo()" style="margin-top:0">Hacer foto</button>
-            <div style="margin-top:6px; color:var(--mut); font-size:12px">Para fotos sin parar usa "Fotos térmicas continuas" en la pestaña Vuelo: las hace el servidor en su propio hilo.</div>
-        </section>
-        <section class="grow">
-            <h2>Tiempo real (vídeo → IA)</h2>
-            <label>Vídeo RTSP (vacío = el del yml)</label>
-            <input id="rtsp" placeholder="rtsp://localhost:8554/live/1581F6Q8D247300G9889-81-0-0">
-            <div class="row2"><button class="primary" onclick="liveStart()">Iniciar</button><button onclick="liveStop()">Detener</button></div>
-            <div id="live" style="margin-top:8px"></div>
-        </section>
-    </div>
-    <div class="col">
-        <section class="grow" style="flex:1.3">
-            <h2>Capturas en vivo (MinIO)</h2>
-            <div id="gallery" class="gallery"><span style="color:var(--mut)">Aún no hay capturas.</span></div>
-        </section>
-        <section class="grow">
-            <h2>Fotos recibidas</h2>
-            <table><thead><tr><th>Hora</th><th>Fichero</th><th>Estado</th><th>Detalle</th></tr></thead>
-                <tbody id="events"><tr><td colspan="4" style="color:var(--mut)">Aún no ha llegado ninguna foto.</td></tr></tbody></table>
         </section>
     </div>
 </div>
@@ -228,7 +194,7 @@
     async function takeoff() {
         const h = parseFloat($('h').value);
         if (!(h >= 2)) { alert('Altura mínima 2 m'); return; }
-        if (!confirm(`El dron va a despegar de verdad a ${h} m sobre el Dock. ¿Continuar?`)) return;
+        if (!confirm(`¿Despegar a ${h} m sobre el Dock?`)) return;
         try {
             const r = await call('POST', `/iadron/api/v1/ia/takeoff?dock=${DOCK}&height=${h}`);
             log('Despegue', r, r && r.ok);
@@ -246,41 +212,22 @@
     }
 
 
-    async function rth() {
-        if (!confirm('Return Home: el dron SUBE a la altura de vuelta y va al Dock. En interior sin GNSS puede comportarse de forma imprevisible. ¿Continuar?')) return;
+    /** Corta ruta, fotos y navegación (antes de RTH, aterrizar o emergencia). */
+    async function stopAll(reason) {
         burstStop(true);
-        wpCancel('Ruta cancelada: Return Home');
+        wpCancel(reason);
         try { await call('POST', `${NAV}/nav/stop`); } catch {}
+    }
+
+    async function rth() {
+        if (!confirm('Return Home: el dron SUBE a la altura de vuelta y va al Dock. Dentro de la nave, sin GNSS, puede fallar. ¿Continuar?')) return;
+        await stopAll('Ruta cancelada: Return Home');
         try {
             const r = await call('POST', `/control/api/v1/devices/${DOCK}/jobs/return_home`);
             log('Return Home', r, r && r.code === 0);
         } catch (e) { log('Return Home', String(e), false); }
     }
 
-    function detail(d) {
-        if (d == null || typeof d !== 'object') return d == null ? '' : String(d);
-        const p = [];
-        if (d.disparoHastaEnvioMs != null) p.push(`disparo→IA ${d.disparoHastaEnvioMs} ms`);
-        if (d.httpStatus != null) p.push(`HTTP ${d.httpStatus}`);
-        try { const j = JSON.parse(d.respuestaIa); if (j.tempMaxC != null) p.push(`${j.tempMinC.toFixed(1)}–${j.tempMaxC.toFixed(1)} ºC`); } catch {}
-        return p.join(' · ');
-    }
-
-    async function refresh() {
-        try {
-            const list = await (await fetch('/iadron/api/v1/ia/events')).json();
-            if (!list.length) return;
-            const body = $('events'); body.innerHTML = '';
-            list.forEach(e => {
-                const tr = document.createElement('tr');
-                const cls = e.status === 'ERROR' ? 's-err' : e.status === 'enviada a la IA' ? 's-ok' : 's-info';
-                [new Date(e.at).toLocaleTimeString(), e.file, e.status, detail(e.detail)].forEach((v, i) => {
-                    const td = document.createElement('td'); td.textContent = v; if (i === 2) td.className = cls; tr.appendChild(td);
-                });
-                body.appendChild(tr);
-            });
-        } catch {}
-    }
     async function health() {
         try {
             const r = await call('GET', `/iadron/api/v1/health?dock=${DOCK}`);
@@ -308,84 +255,12 @@
         } catch (e) { log('Reconectar Dock', String(e), false); }
     }
 
-    setInterval(refresh, 2000); refresh();
     setInterval(health, 10000); health();
-
-    async function liveStart() {
-        try {
-            const q = new URLSearchParams({ dock: DOCK });
-            const u = $('rtsp').value.trim(); if (u) q.set('rtsp', u);
-            const r = await call('POST', `/iadron/api/v1/live/start?${q}`);
-            log('Tiempo real: iniciar', r, r && r.running);
-            liveStatus();
-        } catch (e) { log('Tiempo real: iniciar', String(e), false); }
-    }
-
-    async function liveStop() {
-        try {
-            const r = await call('POST', '/iadron/api/v1/live/stop');
-            log('Tiempo real: detener', r, true);
-            liveStatus();
-        } catch (e) { log('Tiempo real: detener', String(e), false); }
-    }
-
-    async function liveStatus() {
-        try {
-            const r = await call('GET', '/iadron/api/v1/live/status');
-            if (!r || r.running === undefined) return;
-            const lf = r.lastFrame || {};
-            const rows = [
-                ['Estado', r.running ? 'ENVIANDO' : 'parado', r.running ? 'var(--ok)' : 'var(--mut)'],
-                ['Fotogramas', `${r.framesSent} enviados · ${r.framesRead} leídos · ${r.framesSkipped} descartados`],
-                ['Temperatura', lf.tempMaxC != null ? `${lf.tempMinC.toFixed(1)} – ${lf.tempMaxC.toFixed(1)} ºC (${lf.temperatureSource})` : '—'],
-                ['Retraso imagen → IA', lf.captureToIaMs != null ? `${lf.captureToIaMs} ms` : '—'],
-                ['Telemetría', r.telemetryConnected ? (r.lastTemperatureAgoMs != null ? `temperatura hace ${r.lastTemperatureAgoMs} ms` : 'conectada, sin temperatura aún') : 'desconectada', r.telemetryConnected ? null : 'var(--err)'],
-                ['Medición', r.metering || '—'],
-                ['Guardado en MinIO', r.saveMinio || 'desactivado (iadron.live.save-minio: false)'],
-                ['Último error', r.lastError || '—', r.lastError ? '#f5b84b' : null],
-            ];
-            const box = $('live'); box.innerHTML = '';
-            rows.forEach(([k, v, c]) => {
-                const d = document.createElement('div'); d.className = 'chk';
-                const b = document.createElement('b'); b.textContent = k + ' ';
-                const sp = document.createElement('span'); sp.textContent = v; if (c) sp.style.color = c;
-                const t = document.createElement('div'); t.append(b, sp); d.append(t); box.appendChild(d);
-            });
-        } catch {}
-    }
-    setInterval(liveStatus, 2000); liveStatus();
-
-    async function gallery() {
-        try {
-            const list = await call('GET', '/iadron/api/v1/live/captures?limit=12');
-            if (!Array.isArray(list) || !list.length) return;
-            const box = $('gallery'); box.innerHTML = '';
-            list.forEach(c => {
-                const fig = document.createElement('figure');
-                if (c.pngUrl) {
-                    const a = document.createElement('a'); a.href = c.pngUrl; a.target = '_blank';
-                    const img = document.createElement('img'); img.src = c.pngUrl; img.alt = 'captura térmica';
-                    a.appendChild(img); fig.appendChild(a);
-                }
-                const cap = document.createElement('figcaption');
-                const t = document.createElement('b');
-                t.textContent = new Date(c.at).toLocaleTimeString() + ' ';
-                const temps = document.createElement('span');
-                temps.textContent = c.tempMaxC != null
-                    ? `${c.tempMinC.toFixed(1)}–${c.tempMaxC.toFixed(1)} ºC · HTTP ${c.httpStatus} `
-                    : 'sin temperatura · no enviada a la IA ';
-                if (c.tempMaxC == null) temps.style.color = '#f5b84b';
-                cap.append(t, temps);
-                if (c.tiUrl) { const d = document.createElement('a'); d.href = c.tiUrl; d.textContent = '.ti'; cap.appendChild(d); }
-                fig.appendChild(cap); box.appendChild(fig);
-            });
-        } catch {}
-    }
-    setInterval(gallery, 3000); gallery();
 
     // ------------------------------------------------------------ Ir a un punto (DRC)
     const NAV = `/iadron/api/v1/devices/${DOCK}`;
     const okResp = r => r && r.code === 0;
+    let lastNav = null;
 
     async function navCall(title, method, path, body) {
         try {
@@ -399,6 +274,10 @@
     const drcEnter = () => navCall('Entrar en DRC', 'POST', '/drc/enter');
     const drcExit = () => { wpCancel('Ruta cancelada: salida de DRC'); return navCall('Salir de DRC', 'POST', '/drc/exit'); };
     const navOrigin = () => navCall('Fijar origen', 'POST', '/nav/origin');
+    const floorLock = () => {
+        if (!confirm('¿Fijar aquí el suelo de la nave? El dron tiene que estar dentro, quieto y sobre suelo despejado.')) return;
+        return navCall('Fijar suelo', 'POST', '/nav/floor-lock');
+    };
     const navStop = () => { wpCancel('Ruta parada por el usuario'); return navCall('PARAR', 'POST', '/nav/stop'); };
     const routeStop = () => navStop();
 
@@ -412,9 +291,8 @@
     }
 
     async function emergencyStop() {
-        if (!confirm('Parada de EMERGENCIA DRC: el dron frena en seco. ¿Continuar?')) return;
-        wpCancel('Ruta cancelada: emergencia');
-        try { await call('POST', `${NAV}/nav/stop`); } catch {}
+        if (!confirm('¿Parada de EMERGENCIA? El dron frena en seco.')) return;
+        await stopAll('Ruta cancelada: emergencia');
         navCall('Emergencia', 'POST', '/drc/emergency-stop');
     }
 
@@ -425,10 +303,9 @@
         } catch (e) { log('Cancelar vuelta', String(e), false); }
     }
 
-    function landNow() {
-        if (!confirm('ATERRIZAR donde está ahora (no en el Dock). Se pausa si detecta un obstáculo debajo; "Emergencia" lo cancela. Después hay que recogerlo a mano. ¿Continuar?')) return;
-        burstStop(true);
-        wpCancel('Ruta cancelada: aterrizaje');
+    async function landNow() {
+        if (!confirm('¿ATERRIZAR aquí (no en el Dock)? Habrá que recogerlo a mano.')) return;
+        await stopAll('Ruta cancelada: aterrizaje');
         navCall('Aterrizar', 'POST', '/nav/land');
     }
 
@@ -443,13 +320,15 @@
             const rows = [
                 ['Estado', d.state, colors[d.state]],
                 ['Mensaje', d.message || '—', d.state === 'ABORTADO' ? 'var(--err)' : null],
+                ['Obstáculos', d.bloqueo ? d.bloqueo : d.rodeando ? 'rodeando un obstáculo' : d.rodeos ? `${d.rodeos} rodeo(s) en este tramo` : 'despejado',
+                    d.bloqueo || d.rodeando ? 'var(--warn)' : null],
                 ['Posición', d.origin_set ? `x ${f(d.x)} · y ${f(d.y)} · z ${f(d.z)} m` : 'sin origen'],
-                ['Z respecto a', d.z_ref || '—', d.z_ref && d.z_ref !== 'suelo (sensor)' ? 'var(--warn)' : null],
-                ['Sensor de suelo', d.ground != null ? `${f(d.ground)} m (el dron cree ${f(d.z_dron)} m)` : 'sin lectura', d.ground == null ? 'var(--warn)' : null],
-                ['Rumbo', d.heading != null ? `${Number(d.heading).toFixed(1)}° (origen ${Number(d.origin_heading).toFixed(1)}°)` : '—'],
-                ['Velocidad', d.vx_origin != null ? `${f(Math.hypot(d.vx_origin, d.vy_origin))} m/s` : '—'],
+                ['Nave', (d.nave || '—') + (d.techo != null ? ` · techo a ${f(d.techo)} m` : '') + (d.reajustes ? ` · ${d.reajustes} reajuste(s), último ${f(d.ultimo_reajuste)} m` : ''),
+                    d.suelo_fijado ? (d.reajustes ? 'var(--warn)' : 'var(--ok)') : (d.nave || '').startsWith('dentro') ? 'var(--acc)' : null],
+                ['Debajo', d.ground == null ? 'sensor sin lectura' : d.objeto_debajo > 0.05 ? `objeto de ${f(d.objeto_debajo)} m (libre ${f(d.ground)} m): la Z no cambia` : d.objeto_debajo < -0.05 ? `lectura ${f(-d.objeto_debajo)} m más larga (rejilla, hueco o reflejo): se ignora` : `suelo a ${f(d.ground)} m`, d.ground == null ? 'var(--warn)' : Math.abs(d.objeto_debajo) > 0.05 ? 'var(--acc)' : null],
+                ['Yaw', d.yaw != null ? `${Number(d.yaw).toFixed(0)}° respecto al origen (brújula ${Number(d.heading).toFixed(0)}°)` : '—'],
+                ['Velocidad', d.vx_origin != null ? `${f(Math.hypot(d.vx_origin, d.vy_origin))} m/s` + (d.vx_informada != null ? ` (el dron dice ${f(Math.hypot(d.vx_informada, d.vy_informada))})` : '') : '—'],
                 ['Destino', d.target ? `(${d.target.slice(0, 3).join(', ')})${d.target[3] != null ? ' yaw ' + d.target[3] + '°' : ''}` : '—'],
-                ['Marco velocidad', d.speed_frame || '—'],
             ];
             const box = $('nav'); box.innerHTML = '';
             rows.forEach(([k, v, c]) => {
@@ -462,11 +341,8 @@
     }
     setInterval(navStatus, 1000); navStatus();
 
-    // ------------------------------------------------------------ ruta (waypoints)
-    // La ruta la ejecuta el SERVIDOR (RouteService, hilo propio): esta página solo la edita, la manda y muestra
-    // el progreso. Si cierras o recargas la pestaña, la ruta sigue; al volver se ve por dónde va.
+    // ------------------------------------------------------------ ruta (la ejecuta el servidor; aquí solo se edita y se muestra)
     const ROUTE = `${NAV}/route`;
-    let lastNav = null;
     let wps = [];                 // [{x, y, z, yaw|null, wait, photo}]
     let wpRunning = false, wpIndex = -1, wpDone = -1;
     try { wps = JSON.parse(localStorage.getItem('iadron-wps') || '[]'); } catch {}
@@ -476,7 +352,7 @@
     function wpRender() {
         const body = $('wpBody'); body.innerHTML = '';
         if (!wps.length) {
-            body.innerHTML = '<tr><td colspan="8" style="color:var(--mut)">Sin puntos. Escribe X, Y, Z y pulsa "+ Añadir a la ruta".</td></tr>';
+            body.innerHTML = '<tr><td colspan="8" style="color:var(--mut)">Sin puntos.</td></tr>';
             return;
         }
         wps.forEach((w, i) => {
@@ -531,7 +407,7 @@
     function wpAddCurrent() {
         if (!lastNav || !lastNav.origin_set) { alert('Fija antes el origen para conocer la posición del dron'); return; }
         const r = v => Math.round(v * 100) / 100;
-        wpAdd({ x: r(lastNav.x), y: r(lastNav.y), z: r(lastNav.z), yaw: lastNav.heading == null ? null : Math.round(lastNav.heading) });
+        wpAdd({ x: r(lastNav.x), y: r(lastNav.y), z: r(lastNav.z), yaw: lastNav.yaw == null ? null : Math.round(lastNav.yaw) });
     }
 
     function wpClear() {
@@ -540,7 +416,6 @@
         wps = []; wpSave(); wpRender(); wpInfo('');
     }
 
-    /** Corta la ruta en el servidor (PARAR, aterrizar, emergencia, RTH, salir de DRC). */
     function wpCancel(reason) {
         if (!wpRunning) return;
         wpInfo(reason, 's-warn');
@@ -586,8 +461,7 @@
     setInterval(routeStatus, 1000);
     wpRender(); routeStatus();
 
-    // ------------------------------------------------------------ fotos continuas
-    // Las dispara el servidor (PhotoBurstService, hilo propio); la subida a MinIO y el envío a la IA van en otro hilo.
+    // ------------------------------------------------------------ fotos (las dispara el servidor)
     const PHOTOS = `/iadron/api/v1/devices/${DOCK}/photos`;
 
     async function burstStart() {
@@ -646,6 +520,7 @@
     }
     let savedTab = 'vuelo';
     try { savedTab = localStorage.getItem('iadron-tab') || 'vuelo'; } catch {}
+    if (!document.getElementById('p-' + savedTab)) savedTab = 'vuelo';
     tab(savedTab);
 </script>
 </body>

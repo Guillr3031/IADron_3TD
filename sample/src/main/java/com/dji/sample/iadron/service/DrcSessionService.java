@@ -23,16 +23,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Control relativo del dron desde el backend mediante DRC (Direct Remote Control) del Dock.
- * Es el equivalente al Virtual Stick que ya usas con el MSDK en el Mini 4 Pro, y NO necesita GNSS:
- * se mandan velocidades en el marco del dron, no coordenadas.
- *
- * Requisitos del propio protocolo/demo:
- *  - Sólo funciona con el Dock como gateway (el RC Plus está excluido del DRC en Cloud API).
- *  - El dron tiene que estar YA en el aire para entrar en DRC (DrcServiceImpl lo comprueba).
- *  - El backend debe enviar heartbeat periódico mientras dure la sesión.
- *
- * Seguridad: cada comando dura como mucho iadron.drc.max-command-duration-ms; si el cliente no lo renueva
- * el backend envía ceros (el dron queda en estacionario). Las velocidades se recortan a iadron.drc.max-*.
  */
 @Slf4j
 @Service

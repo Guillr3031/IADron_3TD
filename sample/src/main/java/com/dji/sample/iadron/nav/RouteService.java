@@ -21,6 +21,8 @@ public class RouteService {
     static final int MAX_POINTS = 100;
     static final int MAX_LAPS = 50;
     static final long POLL_MS = 100;
+    static final int MAX_LEG_RETRIES = 3;         // reintentos de un mismo punto si el tramo se aborta por algo recuperable
+    static final long RETRY_WAIT_MS = 3000;
 
     public static class Waypoint {
         public double x;
@@ -171,7 +173,9 @@ public class RouteService {
         r.phase = label + ": yendo";
         nav.goTo(r.dockSn, w.x, w.y, w.z, w.yaw);
 
-        // Espera a que el dron llegue
+        // Espera a que el dron llegue. Si el tramo se aborta por algo recuperable (bloqueado tras los rodeos,
+        // tiempo máximo, telemetría perdida un rato), se reintenta el MISMO punto en vez de cortar la ruta.
+        int retries = 0;
         while (true) {
             Thread.sleep(POLL_MS);
             checkCancel(r);
@@ -180,10 +184,28 @@ public class RouteService {
             if ("LLEGADO".equals(st)) {
                 break;
             }
-            if (!"YENDO".equals(st) && !"GIRANDO".equals(st)) {
-                throw new RouteAbort("navegación " + st + ": " + s.get("message"));
+            if ("YENDO".equals(st) || "GIRANDO".equals(st)) {
+                r.phase = label + ": " + s.get("message");
+                continue;
             }
-            r.phase = label + ": " + s.get("message");
+            if ("ABORTADO".equals(st) && Boolean.TRUE.equals(s.get("recuperable")) && retries < MAX_LEG_RETRIES) {
+                retries++;
+                log.warn("[IADRON-RUTA] {} {}: {} -> reintento {}/{}", r.dockSn, label, s.get("message"), retries, MAX_LEG_RETRIES);
+                long until = System.currentTimeMillis() + RETRY_WAIT_MS;
+                while (System.currentTimeMillis() < until) {
+                    r.phase = String.format("%s: %s · reintento %d/%d en %d s", label, s.get("message"), retries,
+                            MAX_LEG_RETRIES, (until - System.currentTimeMillis() + 999) / 1000);
+                    Thread.sleep(POLL_MS);
+                    checkCancel(r);
+                    String now = String.valueOf(nav.status(r.dockSn).get("state"));
+                    if (!"ABORTADO".equals(now)) {
+                        throw new RouteAbort("parada mientras esperaba para reintentar: " + nav.status(r.dockSn).get("message"));
+                    }
+                }
+                nav.goTo(r.dockSn, w.x, w.y, w.z, w.yaw);
+                continue;
+            }
+            throw new RouteAbort("navegación " + st + ": " + s.get("message"));
         }
 
         //  Hacer foto en el punto

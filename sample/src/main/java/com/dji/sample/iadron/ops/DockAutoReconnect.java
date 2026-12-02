@@ -16,14 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * IADron: arregla solo el caso "el Dock está conectado a EMQX pero la web lo muestra desconectado".
- *
- * Pasa al reiniciar el servidor: Redis pierde la marca de "online" y el Dock no vuelve a mandar
- * su topología mientras siga conectado. Cada 30 s se comprueba; si EMQX dice "conectado" y Redis
- * dice "offline", se expulsa al Dock de EMQX y al reconectar manda update_topo.
- *
- * Seguridad: no se expulsa si el último OSD del dron en Redis indica que está en el aire.
- */
+ * IADron: arregla el caso "el Dock está conectado a EMQX pero la web lo muestra desconectado".
+*/
 @Slf4j
 @Component
 public class DockAutoReconnect {
